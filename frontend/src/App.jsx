@@ -5,7 +5,8 @@ import "./App.css";
 // Local development uses localhost.
 // Vercel production uses VITE_API_URL from environment variables.
 const API_URL =
-  import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+
+  import.meta.env.VITE_API_URL || "https://phishguard-ai-x4js.onrender.com";
 
 const suspiciousWords = [
   "login",
