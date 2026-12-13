@@ -2,11 +2,9 @@
 import { useState } from "react";
 import "./App.css";
 
-// Local development uses localhost.
-// Vercel production uses VITE_API_URL from environment variables.
-const API_URL =
-
-  import.meta.env.VITE_API_URL || "https://phishguard-ai-x4js.onrender.com";
+// Always use the deployed Render backend.
+// This prevents Vercel from accidentally calling localhost.
+const API_URL = "https://phishguard-ai-x4js.onrender.com";
 
 const suspiciousWords = [
   "login",
@@ -39,12 +37,8 @@ function calculateRisk(url, features = {}) {
   const hasAt = value.includes("@");
   const longURL = value.length > 75;
 
-  const manyDots =
-    (value.match(/\./g) || []).length > 3;
-
-  const manySlashes =
-    (value.match(/\//g) || []).length > 5;
-
+  const manyDots = (value.match(/\./g) || []).length > 3;
+  const manySlashes = (value.match(/\//g) || []).length > 5;
   const noHttps = !value.startsWith("https://");
 
   if (suspicious) score += 25;
@@ -126,17 +120,26 @@ export default function App() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(
-          data.detail || "Backend error"
-        );
+        const message =
+          typeof data.detail === "string"
+            ? data.detail
+            : "Backend analysis failed.";
+
+        throw new Error(message);
+      }
+
+      if (!data.success && !data.features) {
+        throw new Error("Invalid response received from security engine.");
       }
 
       const features = data.features || {};
-
-      const score = calculateRisk(url, features);
+      const score =
+        typeof data.risk_score === "number"
+          ? data.risk_score
+          : calculateRisk(url, features);
 
       setResult({
-        url: data.url || url,
+        url: data.url || url.trim(),
         features,
         score,
         risk: getRisk(score),
@@ -145,7 +148,8 @@ export default function App() {
       console.error("URL ANALYSIS ERROR:", err);
 
       setError(
-        "Security engine is unavailable. Please check the backend connection and try again."
+        err.message ||
+          "Security engine is unavailable. Please try again."
       );
     } finally {
       setLoading(false);
@@ -170,7 +174,6 @@ export default function App() {
       <div className="ambient-glow"></div>
 
       {/* NAVBAR */}
-
       <nav className="navbar">
         <div className="brand">
           <div className="brand-mark">
@@ -181,7 +184,6 @@ export default function App() {
             <h2>
               PHISHGUARD<span>AI</span>
             </h2>
-
             <small>THREAT INTELLIGENCE</small>
           </div>
         </div>
@@ -199,7 +201,6 @@ export default function App() {
       </nav>
 
       {/* HERO */}
-
       <main className="hero">
         <div className="hero-content">
           <div className="eyebrow">
@@ -220,7 +221,6 @@ export default function App() {
           </p>
 
           {/* SCANNER */}
-
           <div className="scanner" id="scanner">
             <div className="scanner-header">
               <span>URL SECURITY SCANNER</span>
@@ -263,7 +263,6 @@ export default function App() {
           </div>
 
           {/* ERROR */}
-
           {error && (
             <div className="error-message">
               <b>!</b>
@@ -272,7 +271,6 @@ export default function App() {
           )}
 
           {/* STATS */}
-
           <div className="stats">
             <div>
               <strong>AI</strong>
@@ -292,7 +290,6 @@ export default function App() {
         </div>
 
         {/* LEOPARD VISUAL */}
-
         <div className="leopard-area">
           <div className="leopard-glow"></div>
 
@@ -308,24 +305,17 @@ export default function App() {
           <div className="image-blend"></div>
           <div className="scan-line"></div>
 
-          {/* TARGET ANALYSIS */}
-
           <div className="target-analysis">
             <span className="target-dot"></span>
-
             <div>
               <small>TARGET</small>
               <strong>ANALYSIS</strong>
             </div>
           </div>
 
-          {/* EYE CROSSHAIR */}
-
           <div className="target">
             <span></span>
           </div>
-
-          {/* THREAT */}
 
           <div className="hud hud-one">
             <span>THREAT</span>
@@ -333,15 +323,11 @@ export default function App() {
             <i></i>
           </div>
 
-          {/* AI CORE */}
-
           <div className="hud hud-two">
             <span>AI CORE</span>
             <strong>ACTIVE</strong>
             <i></i>
           </div>
-
-          {/* SECURITY */}
 
           <div className="hud hud-three">
             <span>SECURITY</span>
@@ -360,13 +346,11 @@ export default function App() {
       </main>
 
       {/* RESULT */}
-
       {result && (
         <section className="result-section">
           <div className="result-top">
             <div>
               <span>02 / ANALYSIS REPORT</span>
-
               <h2>
                 Security <em>assessment.</em>
               </h2>
@@ -384,8 +368,6 @@ export default function App() {
           </div>
 
           <div className="result-grid">
-            {/* SCORE */}
-
             <div className="score-card">
               <span className="card-title">
                 THREAT SCORE
@@ -410,8 +392,6 @@ export default function App() {
               <p>{result.risk.text}</p>
             </div>
 
-            {/* SIGNALS */}
-
             <div className="signals-card">
               <div className="signals-header">
                 <div>
@@ -432,7 +412,6 @@ export default function App() {
                         <i></i>
                         {formatFeature(key)}
                       </div>
-
                       <strong>{String(value)}</strong>
                     </div>
                   )
@@ -448,11 +427,9 @@ export default function App() {
       )}
 
       {/* TECHNOLOGY */}
-
       <section className="technology" id="technology">
         <div className="section-heading">
           <span>03 / TECHNOLOGY</span>
-
           <h2>
             Intelligence behind
             <br />
@@ -464,9 +441,7 @@ export default function App() {
           <article>
             <span className="number">01</span>
             <div className="tech-icon">◈</div>
-
             <h3>URL Analysis</h3>
-
             <p>
               Extracts structural characteristics
               from suspicious website URLs.
@@ -476,9 +451,7 @@ export default function App() {
           <article>
             <span className="number">02</span>
             <div className="tech-icon">◎</div>
-
             <h3>Threat Detection</h3>
-
             <p>
               Identifies phishing indicators and
               suspicious URL patterns.
@@ -488,9 +461,7 @@ export default function App() {
           <article>
             <span className="number">03</span>
             <div className="tech-icon">⌁</div>
-
             <h3>Risk Intelligence</h3>
-
             <p>
               Converts security signals into a
               simple threat assessment.
@@ -500,14 +471,12 @@ export default function App() {
       </section>
 
       {/* FOOTER */}
-
       <footer id="about">
         <div className="footer-logo">
           PHISHGUARD<span>AI</span>
         </div>
 
         <p>AI-BASED PHISHING URL DETECTION</p>
-
         <span>v1.0.0</span>
       </footer>
     </div>
