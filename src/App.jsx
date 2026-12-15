@@ -1,8 +1,15 @@
-
 import { useState } from "react";
 import "./App.css";
 
-const API_URL = "https://phishguard-ai-x4js.onrender.com";
+// Backend URL: Vercel env variable (VITE_API_URL) agar set hai to wo use hoga,
+// warna seedha Render ka URL. End ka "/" automatically hata diya jata hai.
+const API_URL = (
+  import.meta.env.VITE_API_URL || "https://phishguard-ai-x4js.onrender.com"
+).replace(/\/+$/, "");
+
+// Render free plan pe server so jata hai, pehli request 50+ second le sakti hai
+const REQUEST_TIMEOUT_MS = 90000;
+const SLOW_NOTICE_MS = 6000;
 
 const suspiciousWords = [
   "login",
@@ -25,25 +32,19 @@ function calculateRisk(url, features = {}) {
 
   let score = 0;
 
-  const suspicious = suspiciousWords.some((word) =>
-    value.includes(word)
-  );
+  const suspicious = suspiciousWords.some((word) => value.includes(word));
 
-  const hasIP =
-    /^(https?:\/\/)?(\d{1,3}\.){3}\d{1,3}/.test(value);
+  const hasIP = /^(https?:\/\/)?(\d{1,3}\.){3}\d{1,3}/.test(value);
 
   const hasAt = value.includes("@");
 
   const longURL = value.length > 75;
 
-  const manyDots =
-    (value.match(/\./g) || []).length > 3;
+  const manyDots = (value.match(/\./g) || []).length > 3;
 
-  const manySlashes =
-    (value.match(/\//g) || []).length > 5;
+  const manySlashes = (value.match(/\//g) || []).length > 5;
 
-  const noHttps =
-    !value.startsWith("https://");
+  const noHttps = !value.startsWith("https://");
 
   if (suspicious) score += 25;
   if (hasIP) score += 30;
@@ -53,9 +54,7 @@ function calculateRisk(url, features = {}) {
   if (manySlashes) score += 5;
   if (noHttps) score += 5;
 
-  if (
-    Number(features.has_suspicious_keyword) === 1
-  ) {
+  if (Number(features.has_suspicious_keyword) === 1) {
     score += 20;
   }
 
@@ -71,8 +70,7 @@ function getRisk(score) {
     return {
       label: "HIGH RISK",
       type: "danger",
-      text:
-        "Multiple suspicious indicators detected.",
+      text: "Multiple suspicious indicators detected.",
     };
   }
 
@@ -80,72 +78,67 @@ function getRisk(score) {
     return {
       label: "MEDIUM RISK",
       type: "warning",
-      text:
-        "Some suspicious characteristics detected.",
+      text: "Some suspicious characteristics detected.",
     };
   }
 
   return {
     label: "LOW RISK",
     type: "safe",
-    text:
-      "No major phishing indicators detected.",
+    text: "No major phishing indicators detected.",
   };
 }
 
 function formatFeature(name) {
-  return name
-    .replaceAll("_", " ")
-    .replace(/\b\w/g, (letter) =>
-      letter.toUpperCase()
-    );
+  return name.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 export default function App() {
   const [url, setUrl] = useState("");
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [slow, setSlow] = useState(false);
   const [error, setError] = useState("");
 
   const analyzeURL = async () => {
-    if (!url.trim()) {
+    const cleanUrl = url.trim();
+
+    if (!cleanUrl) {
       setError("Please enter a URL first.");
       return;
     }
 
     setLoading(true);
+    setSlow(false);
     setError("");
     setResult(null);
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    const slowId = setTimeout(() => setSlow(true), SLOW_NOTICE_MS);
+
     try {
-      const response = await fetch(
-        `${API_URL}/analyze`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            url: url.trim(),
-          }),
-        }
-      );
+      const response = await fetch(`${API_URL}/analyze`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ url: cleanUrl }),
+        signal: controller.signal,
+      });
 
       if (!response.ok) {
-        throw new Error("Backend error");
+        throw new Error(`Backend error (${response.status})`);
       }
 
       const data = await response.json();
 
       const features = data.features || {};
 
-      const score = calculateRisk(
-        url,
-        features
-      );
+      const score = calculateRisk(cleanUrl, features);
 
       setResult({
-        url: data.url || url,
+        url: data.url || cleanUrl,
         features,
         score,
         risk: getRisk(score),
@@ -153,16 +146,23 @@ export default function App() {
     } catch (err) {
       console.error("SCAN ERROR:", err);
 
-      setError(
-        "Unable to connect to the security server. Please try again in a moment."
-      );
+      if (err.name === "AbortError") {
+        setError("Server is taking too long to respond. Please try again.");
+      } else {
+        setError(
+          "Unable to connect to the security server. Please try again in a moment."
+        );
+      }
     } finally {
+      clearTimeout(timeoutId);
+      clearTimeout(slowId);
       setLoading(false);
+      setSlow(false);
     }
   };
 
   const handleKeyDown = (event) => {
-    if (event.key === "Enter") {
+    if (event.key === "Enter" && !loading) {
       analyzeURL();
     }
   };
@@ -175,7 +175,6 @@ export default function App() {
 
   return (
     <div className="app">
-
       <div className="grid-bg"></div>
 
       <div className="ambient-glow"></div>
@@ -183,70 +182,44 @@ export default function App() {
       {/* ================= NAVBAR ================= */}
 
       <nav className="navbar">
-
         <div className="brand">
-
           <div className="brand-mark">
             <span>◈</span>
           </div>
 
           <div className="brand-text">
-
             <h2>
               PHISHGUARD<span>AI</span>
             </h2>
 
-            <small>
-              THREAT INTELLIGENCE
-            </small>
-
+            <small>THREAT INTELLIGENCE</small>
           </div>
-
         </div>
 
         <div className="nav-links">
+          <a href="#scanner">SCANNER</a>
 
-          <a href="#scanner">
-            SCANNER
-          </a>
+          <a href="#technology">TECHNOLOGY</a>
 
-          <a href="#technology">
-            TECHNOLOGY
-          </a>
-
-          <a href="#about">
-            ABOUT
-          </a>
-
+          <a href="#about">ABOUT</a>
         </div>
 
         <div className="online">
-
           <i></i>
-
           ENGINE ONLINE
-
         </div>
-
       </nav>
-
 
       {/* ================= HERO ================= */}
 
       <main className="hero">
-
         {/* LEFT CONTENT */}
 
         <div className="hero-content">
-
           <div className="eyebrow">
-
             <span></span>
-
             AI POWERED CYBERSECURITY
-
           </div>
-
 
           <h1>
             Detect the
@@ -254,59 +227,32 @@ export default function App() {
             <em>threat.</em>
           </h1>
 
-
           <p className="hero-description">
-
-            Analyze suspicious URLs using intelligent
-            phishing detection and advanced security
-            indicators.
-
+            Analyze suspicious URLs using intelligent phishing detection and
+            advanced security indicators.
           </p>
-
 
           {/* SCANNER */}
 
-          <div
-            className="scanner"
-            id="scanner"
-          >
-
+          <div className="scanner" id="scanner">
             <div className="scanner-header">
+              <span>URL SECURITY SCANNER</span>
 
-              <span>
-                URL SECURITY SCANNER
-              </span>
-
-              <b>
-                01
-              </b>
-
+              <b>01</b>
             </div>
 
-
             <div className="input-box">
-
-              <div className="input-icon">
-                ↗
-              </div>
-
+              <div className="input-icon">↗</div>
 
               <input
                 type="text"
                 value={url}
-                onChange={(event) =>
-                  setUrl(event.target.value)
-                }
+                onChange={(event) => setUrl(event.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder="Enter website URL..."
               />
 
-
-              <button
-                onClick={analyzeURL}
-                disabled={loading}
-              >
-
+              <button onClick={analyzeURL} disabled={loading}>
                 {loading ? (
                   <>
                     SCANNING
@@ -318,98 +264,66 @@ export default function App() {
                     <span>→</span>
                   </>
                 )}
-
               </button>
-
             </div>
-
 
             <div className="scanner-footer">
+              <span>● SECURE CONNECTION</span>
 
-              <span>
-                ● SECURE CONNECTION
-              </span>
-
-              <span>
-                ENTER ↵ TO SCAN
-              </span>
-
+              <span>ENTER ↵ TO SCAN</span>
             </div>
-
           </div>
 
+          {/* SERVER WAKING UP NOTICE */}
+
+          {loading && slow && (
+            <div className="error-message">
+              <b>…</b>
+              Security engine is waking up. First scan can take up to 60 seconds,
+              please wait.
+            </div>
+          )}
 
           {/* ERROR */}
 
           {error && (
             <div className="error-message">
-
               <b>!</b>
-
               {error}
-
             </div>
           )}
-
 
           {/* STATS */}
 
           <div className="stats">
-
             <div>
+              <strong>AI</strong>
 
-              <strong>
-                AI
-              </strong>
-
-              <span>
-                DETECTION ENGINE
-              </span>
-
+              <span>DETECTION ENGINE</span>
             </div>
 
-
             <div>
+              <strong>08+</strong>
 
-              <strong>
-                08+
-              </strong>
-
-              <span>
-                URL SIGNALS
-              </span>
-
+              <span>URL SIGNALS</span>
             </div>
 
-
             <div>
+              <strong>24/7</strong>
 
-              <strong>
-                24/7
-              </strong>
-
-              <span>
-                SECURITY READY
-              </span>
-
+              <span>SECURITY READY</span>
             </div>
-
           </div>
-
         </div>
-
 
         {/* ================= LEOPARD ================= */}
 
         <div className="leopard-area">
-
           <div className="leopard-glow"></div>
-
 
           <div className="orbit orbit-one"></div>
 
           <div className="orbit orbit-two"></div>
-
 
           <img
             src="/leopard.jpg"
@@ -417,409 +331,212 @@ export default function App() {
             className="leopard"
           />
 
-
           <div className="image-blend"></div>
 
-
           <div className="scan-line"></div>
-
 
           {/* TARGET ANALYSIS */}
 
           <div className="target-analysis">
-
             <span className="target-dot"></span>
 
             <div>
+              <small>TARGET</small>
 
-              <small>
-                TARGET
-              </small>
-
-              <strong>
-                ANALYSIS
-              </strong>
-
+              <strong>ANALYSIS</strong>
             </div>
-
           </div>
-
 
           {/* EYE CROSSHAIR */}
 
           <div className="target">
-
             <span></span>
-
           </div>
-
 
           {/* THREAT */}
 
           <div className="hud hud-one">
+            <span>THREAT</span>
 
-            <span>
-              THREAT
-            </span>
-
-            <strong>
-              ANALYSIS
-            </strong>
+            <strong>ANALYSIS</strong>
 
             <i></i>
-
           </div>
-
 
           {/* AI CORE */}
 
           <div className="hud hud-two">
+            <span>AI CORE</span>
 
-            <span>
-              AI CORE
-            </span>
-
-            <strong>
-              ACTIVE
-            </strong>
+            <strong>ACTIVE</strong>
 
             <i></i>
-
           </div>
-
 
           {/* SECURITY */}
 
           <div className="hud hud-three">
+            <span>SECURITY</span>
 
-            <span>
-              SECURITY
-            </span>
-
-            <strong>
-              LOCKED
-            </strong>
+            <strong>LOCKED</strong>
 
             <i></i>
-
           </div>
-
 
           <div className="vertical-text">
-
             PHISHGUARD / 2026
-
             <br />
-
             THREAT MONITOR
-
             <br />
-
-            <b>
-              ACTIVE
-            </b>
-
+            <b>ACTIVE</b>
           </div>
-
         </div>
-
       </main>
-
 
       {/* ================= RESULT ================= */}
 
       {result && (
-
         <section className="result-section">
-
           <div className="result-top">
-
             <div>
-
-              <span>
-                02 / ANALYSIS REPORT
-              </span>
+              <span>02 / ANALYSIS REPORT</span>
 
               <h2>
-                Security{" "}
-                <em>
-                  assessment.
-                </em>
+                Security <em>assessment.</em>
               </h2>
-
             </div>
 
-
-            <div
-              className={`risk-badge ${result.risk.type}`}
-            >
-
+            <div className={`risk-badge ${result.risk.type}`}>
               <i></i>
 
               {result.risk.label}
-
             </div>
-
           </div>
-
 
           <div className="target-url">
+            <span>SCANNED TARGET</span>
 
-            <span>
-              SCANNED TARGET
-            </span>
-
-            <strong>
-              {result.url}
-            </strong>
-
+            <strong>{result.url}</strong>
           </div>
 
-
           <div className="result-grid">
-
             {/* SCORE */}
 
             <div className="score-card">
-
-              <span className="card-title">
-                THREAT SCORE
-              </span>
-
+              <span className="card-title">THREAT SCORE</span>
 
               <div
                 className="score-ring"
                 style={{
-                  "--score":
-                    `${result.score * 3.6}deg`,
+                  "--score": `${result.score * 3.6}deg`,
                 }}
               >
-
                 <div>
+                  <strong>{result.score}</strong>
 
-                  <strong>
-                    {result.score}
-                  </strong>
-
-                  <small>
-                    /100
-                  </small>
-
+                  <small>/100</small>
                 </div>
-
               </div>
 
+              <h3 className={result.risk.type}>{result.risk.label}</h3>
 
-              <h3
-                className={result.risk.type}
-              >
-                {result.risk.label}
-              </h3>
-
-
-              <p>
-                {result.risk.text}
-              </p>
-
+              <p>{result.risk.text}</p>
             </div>
-
 
             {/* SIGNALS */}
 
             <div className="signals-card">
-
               <div className="signals-header">
-
                 <div>
+                  <span>URL INTELLIGENCE</span>
 
-                  <span>
-                    URL INTELLIGENCE
-                  </span>
-
-                  <h3>
-                    Detected signals
-                  </h3>
-
+                  <h3>Detected signals</h3>
                 </div>
 
-
-                <strong>
-                  {Object.keys(
-                    result.features
-                  ).length}
-                </strong>
-
+                <strong>{Object.keys(result.features).length}</strong>
               </div>
-
 
               <div className="signals">
+                {Object.entries(result.features).map(([key, value]) => (
+                  <div className="signal" key={key}>
+                    <div>
+                      <i></i>
 
-                {Object.entries(
-                  result.features
-                ).map(
-                  ([key, value]) => (
-
-                    <div
-                      className="signal"
-                      key={key}
-                    >
-
-                      <div>
-
-                        <i></i>
-
-                        {formatFeature(key)}
-
-                      </div>
-
-                      <strong>
-                        {String(value)}
-                      </strong>
-
+                      {formatFeature(key)}
                     </div>
 
-                  )
-                )}
-
+                    <strong>{String(value)}</strong>
+                  </div>
+                ))}
               </div>
-
             </div>
-
           </div>
 
-
-          <button
-            className="new-scan"
-            onClick={newScan}
-          >
+          <button className="new-scan" onClick={newScan}>
             + NEW SCAN
           </button>
-
         </section>
-
       )}
-
 
       {/* ================= TECHNOLOGY ================= */}
 
-      <section
-        className="technology"
-        id="technology"
-      >
-
+      <section className="technology" id="technology">
         <div className="section-heading">
-
-          <span>
-            03 / TECHNOLOGY
-          </span>
+          <span>03 / TECHNOLOGY</span>
 
           <h2>
-
             Intelligence behind
-
             <br />
-
-            the{" "}
-
-            <em>
-              shield.
-            </em>
-
+            the <em>shield.</em>
           </h2>
-
         </div>
-
 
         <div className="tech-grid">
-
           <article>
+            <span className="number">01</span>
 
-            <span className="number">
-              01
-            </span>
+            <div className="tech-icon">◈</div>
 
-            <div className="tech-icon">
-              ◈
-            </div>
-
-            <h3>
-              URL Analysis
-            </h3>
+            <h3>URL Analysis</h3>
 
             <p>
-              Extracts structural characteristics
-              from suspicious website URLs.
+              Extracts structural characteristics from suspicious website URLs.
             </p>
-
           </article>
-
 
           <article>
+            <span className="number">02</span>
 
-            <span className="number">
-              02
-            </span>
+            <div className="tech-icon">◎</div>
 
-            <div className="tech-icon">
-              ◎
-            </div>
+            <h3>Threat Detection</h3>
 
-            <h3>
-              Threat Detection
-            </h3>
-
-            <p>
-              Identifies phishing indicators and
-              suspicious URL patterns.
-            </p>
-
+            <p>Identifies phishing indicators and suspicious URL patterns.</p>
           </article>
-
 
           <article>
+            <span className="number">03</span>
 
-            <span className="number">
-              03
-            </span>
+            <div className="tech-icon">⌁</div>
 
-            <div className="tech-icon">
-              ⌁
-            </div>
+            <h3>Risk Intelligence</h3>
 
-            <h3>
-              Risk Intelligence
-            </h3>
-
-            <p>
-              Converts security signals into a
-              simple threat assessment.
-            </p>
-
+            <p>Converts security signals into a simple threat assessment.</p>
           </article>
-
         </div>
-
       </section>
-
 
       {/* ================= FOOTER ================= */}
 
       <footer id="about">
-
         <div className="footer-logo">
           PHISHGUARD<span>AI</span>
         </div>
 
-        <p>
-          AI-BASED PHISHING URL DETECTION
-        </p>
+        <p>AI-BASED PHISHING URL DETECTION</p>
 
-        <span>
-          v1.0.0
-        </span>
-
+        <span>v1.0.0</span>
       </footer>
-
     </div>
   );
 }
