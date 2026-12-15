@@ -1,7 +1,8 @@
+
 import { useState } from "react";
 import "./App.css";
 
-const API_URL = "http://127.0.0.1:8000";
+const API_URL = "https://phishguard-ai-x4js.onrender.com";
 
 const suspiciousWords = [
   "login",
@@ -150,8 +151,10 @@ export default function App() {
         risk: getRisk(score),
       });
     } catch (err) {
+      console.error("SCAN ERROR:", err);
+
       setError(
-        "Security engine is offline. Start FastAPI on port 8000."
+        "Unable to connect to the security server. Please try again in a moment."
       );
     } finally {
       setLoading(false);
